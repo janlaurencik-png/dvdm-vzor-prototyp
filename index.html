@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kedy nabíjať batériu</title>
+<meta name="description" content="Prototyp nástroja analytičky flexibility: simulátor nabíjania domácej batérie podľa ceny elektriny. Vzorové vypracovanie záverečného projektu, Dáta v digitálnom marketingu, FMFI UK.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e3f2f7);--soft:light-dark(#4b6470,#9ab7c2);--panel:light-dark(#ffffff,#0c3242);--line:light-dark(#b9d6e0,#1d4a5c);--hot:#ff2e7e;--w:light-dark(#9fb9c3,#4f7180)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:22px}
+p{margin:0 0 .8em;max-width:68ch}a{color:inherit}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.tag{display:inline-block;font-size:13px;background:var(--ink);color:var(--bg);padding:2px 10px;border-radius:99px;margin-bottom:14px}
+.sim{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:clamp(18px,3vw,40px);background:var(--panel);border-radius:12px;padding:clamp(18px,3vw,32px)}
+@media(max-width:860px){.sim{grid-template-columns:minmax(0,1fr)}}
+label{display:block;font-size:14px;font-weight:600;margin:14px 0 4px}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot)}
+input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.out{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.out div{background:var(--bg);border-radius:8px;padding:12px}.out b{display:block;font:700 26px/1.1 "Space Grotesk",sans-serif}.out span{font-size:13px;color:var(--soft)}
+.out .best b{color:var(--hot)}
+.chart{position:relative}.chart svg{width:100%;display:block;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;white-space:nowrap;display:none}
+.note{font-size:13px;color:var(--soft)}
+ul{padding-left:1.2em}li{margin-bottom:.35em;max-width:68ch}
+@media(max-width:600px){.out{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <span class="tag">Prototyp · vzorové vypracovanie projektu DvDM 2026/27</span>
+  <h1>Kedy nabíjať batériu</h1>
+  <p>Nástroj, s ktorým by pracovala analytička flexibility, zmenšený na jednu domácnosť a jeden deň. Porovnáva domácnosť bez batérie, s batériou, ktorá len uskladňuje prebytky zo strechy, a s batériou riadenou podľa ceny elektriny.</p>
+  <div class="sim">
+    <div>
+      <label for="cap">Kapacita batérie: <span id="cap-v"></span> kWh</label><input id="cap" type="range" min="0" max="20" step="1" value="10">
+      <label for="pv">Výkon fotovoltiky: <span id="pv-v"></span> kWp</label><input id="pv" type="range" min="0" max="10" step="0.5" value="5">
+      <label for="use">Spotreba domácnosti: <span id="use-v"></span> kWh za deň</label><input id="use" type="range" min="5" max="30" step="1" value="14">
+      <div class="out">
+        <div><b id="o-none"></b><span>bez batérie</span></div>
+        <div><b id="o-naive"></b><span>batéria na prebytky</span></div>
+        <div class="best"><b id="o-smart"></b><span>batéria podľa ceny</span></div>
+      </div>
+      <p id="o-text"></p>
+      <p class="note">Kladné číslo je náklad za deň, záporné zárobok.</p>
+    </div>
+    <div>
+      <div class="chart" id="c-sim"><svg aria-label="Ceny elektriny počas dňa a plán batérie"></svg><div class="tip"></div></div>
+      <p class="note">Stĺpce: cena elektriny po hodinách. Ružová = batéria nabíja, tmavá = vybíja, sivá = stojí.</p>
+    </div>
+  </div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Ako to funguje</h2>
+  <ul>
+    <li><b>Batéria na prebytky</b> nabíja len vtedy, keď panely vyrobia viac, ako dom spotrebuje, a vybíja, keď je výroby málo.</li>
+    <li><b>Batéria podľa ceny</b> hľadá najlacnejší plán na celý deň. Je to dynamické programovanie cez stav nabitia batérie v krokoch po 0,5 kWh. Deň začína aj končí s prázdnou batériou.</li>
+    <li>Predpoklady: ukážkové hodinové ceny a jarný slnečný deň, nie reálne dáta trhu. Výkup prebytkov za polovicu ceny, účinnosť batérie asi 90 %, nabíjací výkon polovica kapacity za hodinu.</li>
+  </ul>
+  <p class="note">Vzor pripravil Claude pre predmet Dáta v digitálnom marketingu (FMFI UK). Prototyp ukazuje formu odovzdania, čísla nie sú odporúčaním na investíciu.</p>
+</div></section>
+<script>
+{
+const $ = id => document.getElementById(id);
+const nf = (v, d=0) => v.toLocaleString('sk-SK', {minimumFractionDigits:d, maximumFractionDigits:d});
+const PRICE = [0.10,0.09,0.08,0.08,0.09,0.12,0.18,0.24,0.22,0.15,0.08,0.04,0.02,0.02,0.04,0.09,0.16,0.24,0.29,0.27,0.21,0.16,0.13,0.11];
+const SUN = [0,0,0,0,0,0,0.02,0.08,0.2,0.35,0.5,0.6,0.65,0.62,0.55,0.42,0.28,0.14,0.05,0.01,0,0,0,0];
+const USE0 = [3,2.5,2,2,2,3,5,6,4.5,3.5,3.5,4,4,3.5,3.5,4,5,7,8,7.5,6.5,5.5,4.5,3.5];
+const useSum = USE0.reduce((a,b) => a+b, 0);
+const bill = (g, p) => g > 0 ? g * p : g * p * 0.5;
+const EF = 0.95;
+const flow = d => d > 0 ? d / EF : d * EF;
+function simulate(cap, kwp, daily, mode) {
+  const net = USE0.map((u, h) => daily * u / useSum - kwp * SUN[h]);
+  if (mode === 'smart' && cap > 0) {
+    const st = 0.5, N = Math.round(cap / st), K = Math.floor(cap / 2 / st);
+    let best = Array(N + 1).fill(Infinity); best[0] = 0;
+    const from = [];
+    for (let h = 0; h < 24; h++) {
+      const nb = Array(N + 1).fill(Infinity), fr = Array(N + 1).fill(-1);
+      for (let s = 0; s <= N; s++) {
+        if (best[s] === Infinity) continue;
+        for (let t = Math.max(0, s - K); t <= Math.min(N, s + K); t++) {
+          const c = best[s] + bill(net[h] + flow((t - s) * st), PRICE[h]);
+          if (c < nb[t]) { nb[t] = c; fr[t] = s; }
+        }
+      }
+      best = nb; from.push(fr);
+    }
+    const plan = Array(24); let s = 0;
+    for (let h = 23; h >= 0; h--) { const p = from[h][s]; plan[h] = (s - p) * st; s = p; }
+    return {cost: best[0], plan};
+  }
+  const P = cap / 2; let E = 0, cost = 0; const plan = [];
+  for (let h = 0; h < 24; h++) {
+    let g = net[h], act = 0;
+    if (mode === 'naive' && cap > 0) {
+      if (g < 0) { const c = Math.min(-g * EF, cap - E, P); E += c; g += flow(c); act = c; }
+      else { const d = Math.min(g / EF, E, P); E -= d; g += flow(-d); act = -d; }
+    }
+    cost += bill(g, PRICE[h]); plan.push(act);
+  }
+  return {cost, plan};
+}
+const eur = v => nf(v, 2) + ' €';
+function run() {
+  const cap = +$('cap').value, kwp = +$('pv').value, use = +$('use').value;
+  $('cap-v').textContent = nf(cap); $('pv-v').textContent = nf(kwp, 1); $('use-v').textContent = nf(use);
+  const a = simulate(cap, kwp, use, 'none'), b = simulate(cap, kwp, use, 'naive'), c = simulate(cap, kwp, use, 'smart');
+  $('o-none').textContent = eur(a.cost); $('o-naive').textContent = eur(b.cost); $('o-smart').textContent = eur(c.cost);
+  $('o-text').textContent = cap === 0 ? 'Bez batérie nie je čo riadiť. Posuňte kapacitu.' :
+    `Riadenie podľa ceny ušetrí oproti obyčajnej batérii ${eur(b.cost - c.cost)} za tento deň. Pri tisícoch domácností sa tento rozdiel sčíta a práve ten je hodnota práce analytičky flexibility.`;
+  draw(c.plan);
+}
+function draw(plan) {
+  const svg = $('c-sim').querySelector('svg'), tip = $('c-sim').querySelector('.tip');
+  const W = svg.clientWidth || 600, H = Math.max(220, Math.min(320, W * 0.5)), m = {l: 40, r: 8, t: 10, b: 26};
+  const bw = (W - m.l - m.r) / 24, mx = 0.3;
+  const Y = v => H - m.b - v / mx * (H - m.t - m.b);
+  let s = [0, .1, .2, .3].map(t => `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${m.l-6}" y="${Y(t)+4}" text-anchor="end" font-size="12" fill="var(--soft)">${nf(t,1)}</text>`).join('');
+  PRICE.forEach((p, h) => {
+    const fill = plan[h] > 0.01 ? 'var(--hot)' : plan[h] < -0.01 ? 'var(--ink)' : 'var(--w)';
+    s += `<rect x="${m.l + h*bw + 1}" y="${Y(p)}" width="${Math.max(1, bw-2)}" height="${H - m.b - Y(p)}" fill="${fill}" rx="2"/>`;
+    if (h % 3 === 0) s += `<text x="${m.l + h*bw + bw/2}" y="${H-6}" text-anchor="middle" font-size="12" fill="var(--soft)">${h}:00</text>`;
+  });
+  s += `<text x="${m.l}" y="${m.t - 0}" font-size="12" fill="var(--soft)">€/kWh</text>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = s;
+  svg.onpointermove = ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const h = Math.max(0, Math.min(23, Math.floor((px - m.l) / bw)));
+    const a = plan[h] > 0.01 ? `nabíja ${nf(plan[h],1)} kWh` : plan[h] < -0.01 ? `vybíja ${nf(-plan[h],1)} kWh` : 'stojí';
+    tip.innerHTML = `<b>${h}:00</b><br>cena ${nf(PRICE[h],2)} €/kWh<br>batéria ${a}`;
+    tip.style.display = 'block'; tip.style.top = '8px';
+    tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, (m.l + h*bw) * r.width / W + 12)) + 'px';
+  };
+  svg.onpointerleave = () => { tip.style.display = 'none'; };
+}
+['cap','pv','use'].forEach(id => $(id).addEventListener('input', run));
+const ro = new ResizeObserver(run); ro.observe($('c-sim').querySelector('svg'));
+}
+</script>
+</body>
+</html>
